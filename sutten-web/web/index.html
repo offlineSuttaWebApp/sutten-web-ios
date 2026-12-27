@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="de">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sutten offline</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<meta name="apple-mobile-web-app-title" content="Sutten">
+<meta name="mobile-web-app-capable" content="yes">
+<style>
+:root{--bg:#fff;--fg:#1d211c;--dim:#5d665b;--line:#dfe4dc;--acc:#2f5d3a}
+.dark{--bg:#141713;--fg:#e4e8e0;--dim:#a2aa9e;--line:#2d332b;--acc:#9ccc9f}
+body{margin:0;background:var(--bg);color:var(--fg);font:18px/1.6 serif}
+header{position:sticky;top:0;background:var(--bg);border-bottom:1px solid var(--line);padding:8px 14px;font:16px sans-serif}
+main{max-width:38em;margin:auto;padding:8px 16px 48px;overflow-wrap:break-word}
+input{box-sizing:border-box;width:100%;padding:10px;font-size:16px;background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:6px}
+button{background:none;color:var(--acc);border:1px solid var(--line);border-radius:6px;padding:6px 11px;margin:6px 4px 0 0;font-size:15px}
+button.on{background:var(--acc);color:var(--bg)}
+.row{padding:10px 0;border-bottom:1px solid var(--line)}
+small{display:block;color:var(--dim);font-style:italic}
+.seg{margin:0 0 .9em}
+.h{font-weight:bold}
+.pli{color:var(--acc);font-style:italic}
+.en{color:var(--dim)}
+#st{font:14px sans-serif;color:var(--dim)}
+</style>
+<header>
+<input type="search" id="q" placeholder="Nummer oder Titel, z. B. mn10">
+<div id="bar"></div>
+<div id="st"></div>
+</header>
+<main id="m"></main>
+<script>
+const $=i=>document.getElementById(i);
+let P={pli:1,lang:'de',size:18,dark:matchMedia('(prefers-color-scheme: dark)').matches,c:'dn',last:''},rows=[],IDX=[];
+const books={};
+try{Object.assign(P,JSON.parse(localStorage.sutten))}catch(e){}
+const norm=s=>s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+const uid=()=>location.hash.slice(1);
+function el(tag,cls,text){const e=document.createElement(tag);e.className=cls;e.textContent=text||'';return e}
+function button(label,on,fn,box=$('bar')){const b=el('button',on?'on':'',label);b.onclick=fn;box.append(b)}
+function save(){
+  document.documentElement.classList.toggle('dark',!!P.dark);
+  document.body.style.fontSize=P.size+'px';
+  try{localStorage.sutten=JSON.stringify(P)}catch(e){}
+}
+function draw(){
+  save();$('bar').textContent='';$('m').textContent='';
+  uid()&&rows.length?reader():list();
+}
+function list(){
+  const q=norm($('q').value.trim()).replace(/^([a-z]+) (?=\d)/,'$1');
+  for(const c of ['dn','mn','sn','an','kn'])
+    button(c.toUpperCase(),!q&&P.c===c,()=>{P.c=c;$('q').value='';draw()});
+  button('☾',0,()=>{P.dark=!P.dark;draw()});
+  if(P.last)button('Weiterlesen: '+P.last,0,()=>location.hash=P.last);
+  const hits=IDX.filter(x=>q?norm(x.join(' ')).includes(q):x[1].split('-')[0]===P.c);
+  for(const x of q?hits.slice(0,200):hits){
+    const r=el('div','row',x[0].toUpperCase()+'  '+((P.lang==='en'?x[4]||x[3]:x[3]||x[4])||x[2]));
+    r.append(el('small','',x[2]));
+    r.onclick=()=>location.hash=x[0];
+    $('m').append(r);
+  }
+  if(!hits.length)$('m').append(el('p','','Nichts gefunden. Versuche eine Nummer wie mn10 oder ein Wort aus dem Titel.'));
+}
+function reader(){
+  P.last=uid();save();
+  button('‹ Liste',0,()=>location.hash='');
+  button('Pāli',P.pli,()=>{P.pli=!P.pli;draw()});
+  for(const [k,n] of [['de','Deutsch'],['en','English']])
+    button(n,P.lang===k,()=>{P.lang=k;draw()});
+  button('A−',0,()=>{P.size=Math.max(14,P.size-2);draw()});
+  button('A+',0,()=>{P.size=Math.min(30,P.size+2);draw()});
+  button('☾',0,()=>{P.dark=!P.dark;draw()});
+  const noDe=P.lang==='de'&&!rows.some(r=>r[2]);
+  const show=[P.pli,P.lang==='de'&&!noDe,P.lang==='en'||noDe];
+  if(noDe)$('m').append(el('p','','Keine deutsche Übersetzung vorhanden, stattdessen Englisch.'));
+  for(const r of rows){
+    const d=el('div',r[0]?'seg h':'seg');
+    ['pli','de','en'].forEach((l,n)=>{if(show[n]&&r[n+1])d.append(el('div',l,r[n+1]))});
+    $('m').append(d);
+  }
+  const i=IDX.findIndex(x=>x[0]===uid());
+  for(const [j,n] of [[i-1,'‹ '],[i+1,'› ']])
+    if(IDX[j])button(n+IDX[j][0],0,()=>location.replace('#'+IDX[j][0]),$('m'));
+}
+async function route(){
+  const id=uid(),x=IDX.find(x=>x[0]===id);
+  if(!x)return draw();
+  try{books[x[1]]=books[x[1]]||await(await fetch('d/'+x[1]+'.json')).json()}
+  catch(e){return st('Text konnte nicht geladen werden. Bitte online neu öffnen.')}
+  if(uid()!==id)return;
+  rows=books[x[1]][id];draw();scrollTo(0,0);
+}
+function st(t){$('st').textContent=t}
+if('serviceWorker' in navigator){
+  if(!navigator.serviceWorker.controller)st('Texte werden für offline gespeichert, bitte online bleiben …');
+  const failed=()=>st('Speichern fehlgeschlagen. Bitte mit WLAN neu öffnen.');
+  navigator.serviceWorker.register('sw.js').then(r=>{
+    const watch=w=>w&&w.addEventListener('statechange',()=>{if(w.state==='redundant'&&!r.active)failed()});
+    watch(r.installing);r.onupdatefound=()=>watch(r.installing);
+  }).catch(()=>{if(!navigator.serviceWorker.controller)failed()});
+  navigator.serviceWorker.ready.then(()=>st('✓ Offline bereit'));
+  navigator.storage?.persist?.();
+}
+$('q').oninput=()=>uid()?location.hash='':draw();
+onhashchange=route;
+save();
+fetch('idx.json').then(r=>r.json()).then(d=>{IDX=d;route()})
+  .catch(()=>st('Inhaltsverzeichnis fehlt. Bitte online neu öffnen.'));
+</script>
+</html>
